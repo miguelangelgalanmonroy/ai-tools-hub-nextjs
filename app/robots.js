@@ -1,11 +1,13 @@
+import { getSiteUrl } from "@/lib/siteConfig";
+
 export default function robots() {
-  const baseUrl = process.env.NEXT_PUBLIC_SITE_URL || "https://your-domain.vercel.app";
+  const siteUrl = getSiteUrl();
 
   return {
     rules: {
       userAgent: "*",
       allow: "/"
     },
-    sitemap: `${baseUrl}/sitemap.xml`
+    sitemap: `${siteUrl}/sitemap.xml`
   };
 }

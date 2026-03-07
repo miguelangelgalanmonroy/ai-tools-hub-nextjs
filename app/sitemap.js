@@ -1,10 +1,11 @@
+import { getSiteUrl } from "@/lib/siteConfig";
 import { tools } from "@/lib/tools";
 
 export default function sitemap() {
-  const baseUrl = process.env.NEXT_PUBLIC_SITE_URL || "https://your-domain.vercel.app";
+  const siteUrl = getSiteUrl();
 
   const toolPages = tools.map((tool) => ({
-    url: `${baseUrl}/tools/${tool.slug}`,
+    url: `${siteUrl}/tools/${tool.slug}`,
     lastModified: new Date(),
     changeFrequency: "weekly",
     priority: 0.8
@@ -12,7 +13,7 @@ export default function sitemap() {
 
   return [
     {
-      url: baseUrl,
+      url: siteUrl,
       lastModified: new Date(),
       changeFrequency: "weekly",
       priority: 1

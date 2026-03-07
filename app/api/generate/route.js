@@ -1,75 +1,150 @@
+import { randomUUID } from "crypto";
 import { NextResponse } from "next/server";
-import { getToolBySlug } from "@/lib/tools";
-import { generateDemoOutput } from "@/lib/demoOutput";
+import { generateToolOutput } from "@/lib/generation/service";
+import {
+  consumeRateLimit,
+  getClientFingerprint,
+  isLikelyBot,
+  isValidOrigin
+} from "@/lib/security/requestGuards";
+import { generateRequestSchema } from "@/lib/schemas/generate";
+import { recordGenerationMetric } from "@/lib/telemetry/store";
+
+const RATE_LIMIT_CONFIG = {
+  limit: 12,
+  windowMs: 60_000
+};
+
+function jsonResponse(payload, status = 200, headers = {}) {
+  return NextResponse.json(payload, {
+    status,
+    headers: {
+      "Cache-Control": "no-store",
+      ...headers
+    }
+  });
+}
 
 export async function POST(request) {
-  let input = "";
-  let tool = null;
+  const requestId = randomUUID();
 
-  try {
-    const body = await request.json();
-    input = body?.input?.trim() || "";
-    const toolSlug = body?.toolSlug;
-
-    if (!input || !toolSlug) {
-      return NextResponse.json({ error: "Missing tool or input." }, { status: 400 });
-    }
-
-    tool = getToolBySlug(toolSlug);
-
-    if (!tool) {
-      return NextResponse.json({ error: "Invalid tool." }, { status: 400 });
-    }
-
-    const apiKey = process.env.OPENAI_API_KEY;
-
-    if (!apiKey) {
-      return NextResponse.json({
-        output: generateDemoOutput(tool, input),
-        mode: "demo",
-        reason: "No OPENAI_API_KEY configured."
-      });
-    }
-
-    const prompt = `${tool.prompt}\n\nUser input: ${input}`;
-
-    const response = await fetch("https://api.openai.com/v1/responses", {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        Authorization: `Bearer ${apiKey}`
+  if (!isValidOrigin(request)) {
+    return jsonResponse(
+      {
+        error: "Forbidden origin",
+        requestId
       },
-      body: JSON.stringify({
-        model: process.env.OPENAI_MODEL || "gpt-4.1-mini",
-        input: prompt,
-        temperature: 0.8
-      })
-    });
-
-    if (!response.ok) {
-      return NextResponse.json({
-        output: generateDemoOutput(tool, input),
-        mode: "demo",
-        reason: "OpenAI request failed. Running with local demo generation."
-      });
-    }
-
-    const data = await response.json();
-    const output = data.output_text || "No output returned.";
-
-    return NextResponse.json({ output, mode: "live" }, { status: 200 });
-  } catch (error) {
-    if (tool && input) {
-      return NextResponse.json({
-        output: generateDemoOutput(tool, input),
-        mode: "demo",
-        reason: error?.message || "Temporary server issue."
-      });
-    }
-
-    return NextResponse.json(
-      { error: error?.message || "Failed to generate content." },
-      { status: 500 }
+      403
     );
   }
+
+  if (isLikelyBot(request)) {
+    return jsonResponse(
+      {
+        error: "Automated access denied",
+        requestId
+      },
+      403
+    );
+  }
+
+  const fingerprint = getClientFingerprint(request);
+  const rate = consumeRateLimit(`generate:${fingerprint}`, RATE_LIMIT_CONFIG);
+
+  if (!rate.allowed) {
+    return jsonResponse(
+      {
+        error: "Rate limit exceeded. Try again shortly.",
+        retryAfterMs: rate.retryAfterMs,
+        requestId
+      },
+      429,
+      {
+        "Retry-After": String(Math.ceil(rate.retryAfterMs / 1000))
+      }
+    );
+  }
+
+  let rawBody = null;
+
+  try {
+    rawBody = await request.json();
+  } catch {
+    return jsonResponse(
+      {
+        error: "Invalid JSON body",
+        requestId
+      },
+      400
+    );
+  }
+
+  const parsed = generateRequestSchema.safeParse(rawBody);
+
+  if (!parsed.success) {
+    return jsonResponse(
+      {
+        error: "Invalid request payload",
+        issues: parsed.error.issues,
+        requestId
+      },
+      422
+    );
+  }
+
+  const { toolSlug, input, variant, honeypot } = parsed.data;
+
+  if (honeypot.trim()) {
+    return jsonResponse(
+      {
+        error: "Invalid request",
+        requestId
+      },
+      400
+    );
+  }
+
+  const result = await generateToolOutput({
+    toolSlug,
+    input,
+    variant
+  });
+
+  if (!result.ok) {
+    recordGenerationMetric({
+      toolSlug,
+      mode: "demo",
+      hasError: true
+    });
+
+    return jsonResponse(
+      {
+        error: result.error || "Generation failed",
+        requestId
+      },
+      result.status || 500
+    );
+  }
+
+  recordGenerationMetric({
+    toolSlug,
+    mode: result.mode,
+    hasError: result.degraded
+  });
+
+  return jsonResponse(
+    {
+      output: result.output,
+      mode: result.mode,
+      degraded: result.degraded,
+      reason: result.reason,
+      model: result.model,
+      requestId
+    },
+    result.status,
+    {
+      "X-Request-Id": requestId,
+      "X-App-Mode": result.mode
+    }
+  );
 }

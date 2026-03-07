@@ -1,6 +1,6 @@
-# AI Tools Website (Next.js + Tailwind)
+# AI Tools Hub (Next.js + Tailwind)
 
-Production-ready starter project for an AI tools website.
+Production-grade AI tools website with resilient generation, SEO setup, and telemetry.
 
 ## Included tools
 - Business Name Generator
@@ -9,50 +9,64 @@ Production-ready starter project for an AI tools website.
 - Startup Name Generator
 - Slogan Generator
 
-## Tech stack
-- Next.js (App Router)
-- Tailwind CSS
-- API route for AI generation (`/api/generate`)
-- Ready for Vercel deployment
+## What is implemented
+- Next.js App Router + Tailwind UI
+- Dynamic tool pages (`/tools/[slug]`)
+- Robust generation API (`/api/generate`)
+  - Zod payload validation
+  - Origin guard + bot filter + rate limiting
+  - OpenAI timeout/retry
+  - Automatic demo fallback when provider fails
+- SEO
+  - Metadata, canonical URLs, Open Graph, Twitter
+  - JSON-LD on home and tool pages
+  - `robots.txt` + `sitemap.xml`
+- UX enhancements
+  - Style variants: balanced/creative/professional/direct
+  - Regenerate action
+  - Copy output
+  - Local history per tool
+  - Loading skeletons and polished motion
+- Telemetry
+  - Client event intake: `POST /api/events`
+  - Generation metrics and live/demo ratio: `GET /api/telemetry`
 
 ## Project structure
-- `app/` - pages, layout, SEO routes, API routes
-- `app/tools/[slug]/page.jsx` - dynamic tool pages
-- `app/sitemap.js` and `app/robots.js` - SEO technical files
-- `components/` - reusable UI components
-- `lib/tools.js` - tool config and prompts
-- `lib/demoOutput.js` - local fallback generation
+- `app/` pages, metadata, SEO routes, API routes
+- `components/` reusable UI blocks
+- `lib/ai/` provider client
+- `lib/generation/` orchestration service
+- `lib/security/` guards and rate limiting
+- `lib/schemas/` zod schemas
+- `lib/telemetry/` telemetry store
+- `lib/tools.js` tool config
+
+## Environment variables
+- `OPENAI_API_KEY` (required for live mode)
+- `OPENAI_MODEL` (optional, default `gpt-4.1-mini`)
+- `NEXT_PUBLIC_SITE_URL` (required for correct canonical/sitemap URLs)
+- `TELEMETRY_ADMIN_KEY` (recommended to protect `/api/telemetry`)
 
 ## Local setup
-1. Install dependencies:
+1. Install:
    ```bash
    npm install
    ```
-2. Create env file:
+2. Configure env:
    ```bash
    cp .env.example .env.local
    ```
-3. Add your API key in `.env.local`.
-4. Start dev server:
+3. Run:
    ```bash
    npm run dev
    ```
 
-## API configuration
-The API route in `app/api/generate/route.js` supports:
-- `OPENAI_API_KEY`
-- Optional: `OPENAI_MODEL` (default `gpt-4.1-mini`)
-- Optional: `NEXT_PUBLIC_SITE_URL` (used for metadata/sitemap canonical URLs)
-
-If OpenAI is unavailable (missing key, quota, or API error), the app automatically falls back to local demo generation so users can keep testing the full flow.
-
-## Vercel deployment
-1. Push this project to GitHub.
-2. Import the repo in Vercel.
-3. Add environment variables:
-   - `OPENAI_API_KEY`
-   - `OPENAI_MODEL` (optional)
-   - `NEXT_PUBLIC_SITE_URL` (your production URL)
+## Deployment (Vercel)
+1. Push repo to GitHub.
+2. Import into Vercel.
+3. Configure all env variables for Production/Preview/Development.
 4. Deploy.
 
-No extra Vercel configuration is required.
+## Notes
+- If OpenAI quota is unavailable, generation remains functional in demo mode.
+- For stable analytics, connect telemetry events to an external store in a later phase (Postgres/ClickHouse/Datadog).
